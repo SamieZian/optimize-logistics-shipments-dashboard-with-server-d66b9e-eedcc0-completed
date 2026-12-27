@@ -152,11 +152,9 @@ if (eventsBatch.length > 0) {
 }
 
 // Basic indexes for lookups and relationships
-// Additional or adjusted indexes may be needed for optimal listing performance.
 db.shipments.createIndex({ trackingNumber: 1 });
 db.shipments.createIndex({ customerId: 1 });
+// Shipments list: status filter plus list order (_id)
+db.shipments.createIndex({ status: 1, _id: 1 });
 db.shipmentEvents.createIndex({ shipmentId: 1, timestamp: -1 });
 db.locations.createIndex({ coordinates: '2dsphere' });
-
-// Note: The shipments collection intentionally does not yet include a focused index
-// tailored to the main listing and filtering pattern, leaving room for optimization.

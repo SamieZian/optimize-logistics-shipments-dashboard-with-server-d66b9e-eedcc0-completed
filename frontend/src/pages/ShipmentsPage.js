@@ -5,13 +5,15 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import PaginationControls from '../components/PaginationControls';
 import api from '../services/api';
 
+const PAGE_SIZE = 20;
+
 function ShipmentsPage() {
-  const [shipments, setShipments] = useState([]);
+  // null until the first page arrives
+  const [shipments, setShipments] = useState(null);
   const [status, setStatus] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [page, setPage] = useState(1);
-  const [limit] = useState(1000); // high default, current implementation loads a lot of data
   const [total, setTotal] = useState(0);
 
   useEffect(() => {
@@ -20,10 +22,10 @@ function ShipmentsPage() {
       setLoading(true);
       setError(null);
       try {
-        // Current implementation requests all shipments with optional in-memory
-        // filtering and pagination applied on the server. The endpoint returns
-        // a large dataset by default.
-        const response = await api.get('/shipments');
+        const response = await api.get('/shipments', {
+          // axios leaves out undefined values, so "All" sends no status
+          params: { page, limit: PAGE_SIZE, status: status || undefined }
+        });
         if (isCancelled) return;
         const data = response.data;
         setShipments(data.items || []);
@@ -42,44 +44,33 @@ function ShipmentsPage() {
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [page, status]);
 
   const handleStatusChange = (newStatus) => {
     setStatus(newStatus);
-    // Current implementation does not re-fetch from the backend; status is
-    // used only for basic client-side filtering.
+    // The current page number may not exist in the new filter's results.
+    setPage(1);
   };
-
-  const handlePageChange = (newPage) => {
-    setPage(newPage);
-    // Current implementation does not request different pages from the backend;
-    // pagination controls are mostly cosmetic until the API supports it.
-  };
-
-  // Client-side filtering based on status, using the full shipments list.
-  const filteredShipments = status
-    ? shipments.filter((s) => s.status === status)
-    : shipments;
-
-  // Client-side pagination based on page and limit.
-  const start = (page - 1) * limit;
-  const end = start + limit;
-  const pageItems = filteredShipments.slice(start, end);
 
   return (
     <div>
       <h2>Shipments</h2>
       <ShipmentFilters status={status} onStatusChange={handleStatusChange} />
-      {loading && <LoadingSpinner />}
+      {loading && !shipments && <LoadingSpinner />}
       {error && <div style={{ color: 'red' }}>{error}</div>}
-      {!loading && !error && (
+      {shipments && (
         <>
-          <ShipmentsTable shipments={pageItems} />
+          {/* Keep the previous rows, dimmed, while the next page loads. */}
+          {!error && (
+            <div aria-busy={loading} style={{ opacity: loading ? 0.5 : 1 }}>
+              <ShipmentsTable shipments={shipments} />
+            </div>
+          )}
           <PaginationControls
             page={page}
-            total={filteredShipments.length}
-            limit={limit}
-            onPageChange={handlePageChange}
+            total={total}
+            limit={PAGE_SIZE}
+            onPageChange={setPage}
           />
         </>
       )}

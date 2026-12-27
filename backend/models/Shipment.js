@@ -21,7 +21,9 @@ const shipmentSchema = new Schema(
 );
 
 // Existing index focused on trackingNumber for lookups.
-// Listing and filtering performance can be further optimized.
 shipmentSchema.index({ trackingNumber: 1 });
+
+// Status filter plus list order (_id). The unfiltered list uses the _id index.
+shipmentSchema.index({ status: 1, _id: 1 });
 
 module.exports = mongoose.model('Shipment', shipmentSchema);

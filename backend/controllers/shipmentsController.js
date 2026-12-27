@@ -1,43 +1,31 @@
 const shipmentService = require('../services/shipmentService');
 
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+
 // Controller for listing shipments.
-// Currently delegates to a service that loads all shipments into memory
-// and performs basic transformations before returning them.
-// This approach does not scale well as data volume grows.
+// Reads the query parameters and shapes the response; the service does the
+// filtering, sorting and pagination in MongoDB.
 
 async function listShipments(req, res, next) {
   try {
     const { status, page, limit } = req.query;
 
-    // Query parameters are accepted but not yet used for efficient
-    // server-side pagination or filtering. The current behavior
-    // always returns the full shipments list.
+    const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
+    const requestedLimit = parseInt(limit, 10);
+    const pageSize = requestedLimit >= 1 ? Math.min(requestedLimit, MAX_LIMIT) : DEFAULT_LIMIT;
 
-    const shipments = await shipmentService.fetchAllShipments();
-
-    // Basic in-memory filtering based on status, if provided.
-    let filtered = shipments;
-    if (status) {
-      filtered = shipments.filter((s) => s.status === status);
-    }
-
-    // Basic in-memory pagination (for demonstration only);
-    // this is inefficient on large collections and should be
-    // replaced with a more scalable approach.
-    let pageNumber = parseInt(page, 10) || 1;
-    let pageSize = parseInt(limit, 10) || filtered.length;
-    if (pageNumber < 1) pageNumber = 1;
-    if (pageSize < 1) pageSize = filtered.length;
-
-    const start = (pageNumber - 1) * pageSize;
-    const end = start + pageSize;
-    const pageItems = filtered.slice(start, end);
+    const { total, items } = await shipmentService.fetchShipmentsPage({
+      status,
+      page: pageNumber,
+      limit: pageSize
+    });
 
     res.json({
-      total: filtered.length,
+      total,
       page: pageNumber,
       limit: pageSize,
-      items: pageItems
+      items
     });
   } catch (err) {
     next(err);
