@@ -46,3 +46,73 @@ It has been running for some time, and the teams that depend on it have reported
 - A malformed request should come back with a clear status rather than an error page.
 - Every response should keep the shape and field names the React application relies on.
 
+
+# Solution notes
+
+## Root causes
+
+- **Slow list, too much data:** the API ran `find({})` on every request, then filtered and paged in Node. React sent no page, limit or status, so it received all 15,000 shipments and drew 1,000 rows.
+- **Slow pages hard to explain:** the log had one combined time per request, with no database time and no request ID.
+- **Flicker and unclear state:** the table was removed during loading, there was no request timeout, and failures had no retry.
+- **Malformed requests:** bad `page` and `limit` values were silently corrected (`limit=0` returned everything) and an unknown `status` returned an empty list.
+
+## Changes and why
+
+- **Filter, sort and page in MongoDB**, so work depends on the page, not the whole collection. Sorted by `_id` to keep the original order.
+- **One new index, `{ status: 1, _id: 1 }`**, for the status filter. The unfiltered list uses the built-in `_id` index.
+- **React requests 20 rows at a time.** The API defaults to 20, maximum 100.
+- **One log line per request** with database, JSON and send time. The ID and timings are also sent as `X-Request-Id` and `Server-Timing`. Replaces morgan.
+- **Rows stay in place while paging.** Added a loading message after 0.2 s, a 15 s timeout, Retry and "No shipments found."
+- **Clear errors:** 400 for bad input and MongoDB operators, 404 for a missing shipment, using the existing `{ "error": "message" }` format.
+- **Added `GET /api/v1/shipments/:id`**, which the 404 needed.
+- **33 API tests** using Node's built-in runner and a separate database.
+
+## Before and after
+
+Measured on one Mac with the 15,000 seeded shipments.
+
+| Opening the list | Before | After |
+|---|---|---|
+| Response size | 6.16 MB | 8 KB |
+| Request time through the frontend | about 190 ms (one request) | 3.4 ms (median of 9) |
+| Rows drawn | 1,000 | 20 |
+
+| Documents examined | Before | After |
+|---|---|---|
+| Page 1 | 15,000 | 20 |
+| `delivered`, page 1 | 15,000 | 20 |
+| `delivered`, last page | 15,000 | 10 |
+
+Queries on a temporary 300,000-row database: first page 0.4 ms, last page 40 ms, loading everything about 800 ms.
+
+The full stall that operations reported was not reproduced locally.
+
+## Trade-offs
+
+- Calls without `limit` now get 20 rows instead of all of them, and limits above 100 get a 400. Other API clients may need to page.
+- All item fields are kept, including six the page does not show, so the response shape stays the same.
+- Page numbers were kept instead of cursor paging, so very deep pages cost more.
+- The unfiltered total uses `estimatedDocumentCount`: fast, but it can be slightly off after a database crash.
+
+## Known limits
+
+- If the database connection drops, the API takes about 30 s to return a 500, and the message includes connection details. The page gives up after 15 s.
+- When a user leaves a slow page, the backend keeps working and logs a 200.
+- If the backend is down, the proxy returns a plain-text 504, not JSON.
+- Going to Home and back resets the page and filter.
+- After a failed filter change, the page count is wrong until a retry works.
+- Each malformed request also writes a stack trace to the log.
+- Oldest shipments come first, as before, so the newest are on the last page.
+- The React page and the timing log have no automated tests.
+
+## How AI was used
+
+Claude Code traced the code, proposed the plan, wrote the code and tests, and ran the checks. I set the scope of each step, starting with a read-only trace and a plan before any edits, and approved the main changes.
+
+Checks included comparing API responses with the original code, query plans, browser testing, pausing MongoDB, and breaking a copy of the code on purpose to confirm the tests fail. They also caught mistakes in the AI's own code: the timing log blamed the wrong step when a client gave up, and a deeply nested MongoDB operator was not rejected. Both were fixed. A final AI review found the open issues listed above.
+
+## Run the tests
+
+```
+docker compose exec backend npm test
+```
