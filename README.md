@@ -65,7 +65,8 @@ It has been running for some time, and the teams that depend on it have reported
 - **Rows stay in place while paging.** Added a loading message after 0.2 s, a 15 s timeout, Retry and "No shipments found."
 - **Clear errors:** 400 for bad input and MongoDB operators, 404 for a missing shipment, using the existing `{ "error": "message" }` format.
 - **Added `GET /api/v1/shipments/:id`**, which the 404 needed.
-- **33 API tests** using Node's built-in runner and a separate database.
+- **A 5 s limit on each query.** If MongoDB is down or frozen, the API returns a clear 503 in about 5 s. A lost connection used to take 30 s and return connection details. Other server errors now return a generic message, with the details in the log.
+- **35 API tests** using Node's built-in runner and a separate database.
 
 ## Before and after
 
@@ -92,11 +93,11 @@ The full stall that operations reported was not reproduced locally.
 - Calls without `limit` now get 20 rows instead of all of them, and limits above 100 get a 400. Other API clients may need to page.
 - All item fields are kept, including six the page does not show, so the response shape stays the same.
 - Page numbers were kept instead of cursor paging, so very deep pages cost more.
+- A query that needs more than 5 s now fails with a 503 instead of finishing late.
 - The unfiltered total uses `estimatedDocumentCount`: fast, but it can be slightly off after a database crash.
 
 ## Known limits
 
-- If the database connection drops, the API takes about 30 s to return a 500, and the message includes connection details. The page gives up after 15 s.
 - When a user leaves a slow page, the backend keeps working and logs a 200.
 - If the backend is down, the proxy returns a plain-text 504, not JSON.
 - Going to Home and back resets the page and filter.
@@ -109,7 +110,7 @@ The full stall that operations reported was not reproduced locally.
 
 Claude Code traced the code, proposed the plan, wrote the code and tests, and ran the checks. I set the scope of each step, starting with a read-only trace and a plan before any edits, and approved the main changes.
 
-Checks included comparing API responses with the original code, query plans, browser testing, pausing MongoDB, and breaking a copy of the code on purpose to confirm the tests fail. They also caught mistakes in the AI's own code: the timing log blamed the wrong step when a client gave up, and a deeply nested MongoDB operator was not rejected. Both were fixed. A final AI review found the open issues listed above.
+Checks included comparing API responses with the original code, query plans, browser testing, pausing MongoDB, and breaking a copy of the code on purpose to confirm the tests fail. They also caught mistakes in the AI's own code: the timing log blamed the wrong step when a client gave up, and a deeply nested MongoDB operator was not rejected. Both were fixed. A later AI review found the database outage problem, now fixed, and open issues listed above.
 
 ## Run the tests
 

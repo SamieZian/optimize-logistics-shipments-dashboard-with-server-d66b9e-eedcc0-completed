@@ -6,7 +6,8 @@ function errorHandler(err, req, res, next) {
   }
 
   const status = err.status || 500;
-  const message = err.message || 'Internal Server Error';
+  // Unexpected errors can contain internal details, so those go to the log only.
+  const message = status === 500 ? 'Internal Server Error' : err.message;
 
   res.status(status).json({ error: message });
 }

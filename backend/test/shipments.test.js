@@ -175,6 +175,30 @@ describe('empty results', () => {
   });
 });
 
+describe('database failures', () => {
+  test('503 within the limit when the database stops responding', async (t) => {
+    // A query that never finishes, as when MongoDB is frozen or unreachable.
+    t.mock.method(Shipment, 'estimatedDocumentCount', () => ({
+      maxTimeMS() { return this; },
+      exec: () => new Promise(() => {})
+    }));
+    const start = Date.now();
+    const { status, body } = await get('');
+    assert.equal(status, 503);
+    assert.deepEqual(body, { error: 'Database is not responding, please try again' });
+    assert.ok(Date.now() - start < 10000);
+  });
+
+  test('500 does not reveal internal details', async (t) => {
+    t.mock.method(Shipment, 'find', () => {
+      throw new Error('connect ECONNREFUSED 10.0.0.1:27017');
+    });
+    const { status, body } = await get('');
+    assert.equal(status, 500);
+    assert.deepEqual(body, { error: 'Internal Server Error' });
+  });
+});
+
 describe('bad input', () => {
   const PAGE = 'page must be a whole number of 1 or more';
   const LIMIT = 'limit must be a whole number between 1 and 100';
