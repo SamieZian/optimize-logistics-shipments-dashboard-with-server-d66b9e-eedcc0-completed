@@ -29,18 +29,23 @@ const mongoUri = 'mongodb://mongo:27017/utkrusht_logistics';
 
 mongoose.set('strictQuery', true);
 
-mongoose
-  .connect(mongoUri, {
-    maxPoolSize: 20
-  })
-  .then(() => {
-    console.log('Connected to MongoDB at', mongoUri);
-    const port = 5000;
-    app.listen(port, () => {
-      console.log('Backend API listening on port', port);
+// Only connect and listen when run directly, so tests can load the app.
+if (require.main === module) {
+  mongoose
+    .connect(mongoUri, {
+      maxPoolSize: 20
+    })
+    .then(() => {
+      console.log('Connected to MongoDB at', mongoUri);
+      const port = 5000;
+      app.listen(port, () => {
+        console.log('Backend API listening on port', port);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to connect to MongoDB', err);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error('Failed to connect to MongoDB', err);
-    process.exit(1);
-  });
+}
+
+module.exports = app;
