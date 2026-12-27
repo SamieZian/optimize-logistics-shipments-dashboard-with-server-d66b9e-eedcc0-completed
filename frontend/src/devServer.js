@@ -16,6 +16,12 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/index.html'));
 });
 
+// Same error shape as the API, instead of Express's HTML page with a stack trace.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  res.status(err.status || 500).json({ error: err.message || 'Internal Server Error' });
+});
+
 async function start() {
   const ctx = await esbuild.context({
     entryPoints: [path.join(__dirname, 'index.js')],

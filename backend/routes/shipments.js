@@ -2,9 +2,9 @@ const express = require('express');
 const router = express.Router();
 
 const shipmentsController = require('../controllers/shipmentsController');
+const { validateListQuery, validateId } = require('../middleware/validateRequest');
 
-// Current implementation returns all shipments without pagination or filtering.
-// This route is the primary target for improvement.
-router.get('/', shipmentsController.listShipments);
+router.get('/', validateListQuery, shipmentsController.listShipments);
+router.get('/:id', validateId, shipmentsController.getShipment);
 
 module.exports = router;

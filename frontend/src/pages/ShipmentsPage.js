@@ -6,35 +6,50 @@ import PaginationControls from '../components/PaginationControls';
 import api from '../services/api';
 
 const PAGE_SIZE = 20;
+// Loads quicker than this show no loading state, so fast paging doesn't blink.
+const SLOW_AFTER_MS = 200;
 
 function ShipmentsPage() {
-  // null until the first page arrives
+  // null when there are no rows to show: before the first load, or after a failure
   const [shipments, setShipments] = useState(null);
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(true);
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [attempt, setAttempt] = useState(0); // changing this retries the request
 
   useEffect(() => {
-    let isCancelled = false;
+    // Cancels the request if the user moves on before it finishes.
+    const controller = new AbortController();
+    const slowTimer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+
     async function fetchData() {
       setLoading(true);
+      setSlow(false);
       setError(null);
       try {
         const response = await api.get('/shipments', {
           // axios leaves out undefined values, so "All" sends no status
-          params: { page, limit: PAGE_SIZE, status: status || undefined }
+          params: { page, limit: PAGE_SIZE, status: status || undefined },
+          signal: controller.signal
         });
-        if (isCancelled) return;
+        if (controller.signal.aborted) return;
         const data = response.data;
         setShipments(data.items || []);
         setTotal(data.total || 0);
       } catch (err) {
-        if (isCancelled) return;
-        setError('Failed to load shipments');
+        if (controller.signal.aborted) return;
+        setShipments(null);
+        setError(
+          err.code === 'ECONNABORTED'
+            ? 'Loading shipments took too long.'
+            : 'Failed to load shipments.'
+        );
       } finally {
-        if (!isCancelled) {
+        if (!controller.signal.aborted) {
+          clearTimeout(slowTimer);
           setLoading(false);
         }
       }
@@ -42,9 +57,10 @@ function ShipmentsPage() {
 
     fetchData();
     return () => {
-      isCancelled = true;
+      controller.abort();
+      clearTimeout(slowTimer);
     };
-  }, [page, status]);
+  }, [page, status, attempt]);
 
   const handleStatusChange = (newStatus) => {
     setStatus(newStatus);
@@ -52,27 +68,36 @@ function ShipmentsPage() {
     setPage(1);
   };
 
+  const showLoading = loading && (slow || !shipments);
+
   return (
     <div>
       <h2>Shipments</h2>
       <ShipmentFilters status={status} onStatusChange={handleStatusChange} />
-      {loading && !shipments && <LoadingSpinner />}
-      {error && <div style={{ color: 'red' }}>{error}</div>}
-      {shipments && (
-        <>
-          {/* Keep the previous rows, dimmed, while the next page loads. */}
-          {!error && (
-            <div aria-busy={loading} style={{ opacity: loading ? 0.5 : 1 }}>
-              <ShipmentsTable shipments={shipments} />
-            </div>
-          )}
-          <PaginationControls
-            page={page}
-            total={total}
-            limit={PAGE_SIZE}
-            onPageChange={setPage}
-          />
-        </>
+      {/* Fixed height, so the table doesn't jump when a message appears. */}
+      <div role="status" style={{ minHeight: '2rem' }}>
+        {showLoading && <LoadingSpinner />}
+        {error && (
+          <span style={{ color: 'red' }}>
+            {error}{' '}
+            <button onClick={() => setAttempt((n) => n + 1)}>Retry</button>
+          </span>
+        )}
+        {!loading && shipments && shipments.length === 0 && 'No shipments found.'}
+      </div>
+      {/* The previous rows stay, dimmed if slow, while the next page loads. */}
+      {shipments && shipments.length > 0 && (
+        <div aria-busy={loading} style={{ opacity: showLoading ? 0.5 : 1 }}>
+          <ShipmentsTable shipments={shipments} />
+        </div>
+      )}
+      {total > 0 && (
+        <PaginationControls
+          page={page}
+          total={total}
+          limit={PAGE_SIZE}
+          onPageChange={setPage}
+        />
       )}
     </div>
   );

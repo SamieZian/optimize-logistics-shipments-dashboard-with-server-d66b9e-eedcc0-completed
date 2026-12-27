@@ -1,5 +1,5 @@
 function errorHandler(err, req, res, next) {
-  console.error('Error:', err);
+  console.error(`Error: id=${req.id}`, err);
 
   if (res.headersSent) {
     return next(err);

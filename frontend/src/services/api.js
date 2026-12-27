@@ -4,7 +4,8 @@ const axios = require('axios');
 // the dev server forwards /api to the backend service on port 5000.
 
 const api = axios.create({
-  baseURL: '/api/v1'
+  baseURL: '/api/v1',
+  timeout: 15000 // fail with a message rather than load forever
 });
 
 module.exports = api;
